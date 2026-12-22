@@ -139,7 +139,7 @@
                             <label for="file-input" class="file-custom-label">
                                 <span data-i18n="chooseFile">選擇檔案</span>
                             </label>
-                            <input type="file" id="file-input" accept="image/*,.svg,.dxf">
+                            <input type="file" id="file-input" accept=".svg,.dxf,.jpg,.jpeg,.png,.bmp,.webp">
                             <p id="file-name-display" class="text-[10px] text-slate-400 dark:text-slate-500 mt-2 truncate text-center" data-i18n="noFile">尚未選擇任何檔案</p>
                         </div>
                         <div>
@@ -882,6 +882,7 @@
         const fileNameDisplay = document.getElementById('file-name-display');
         let rawFileData = null;
         let fileExtension = "";
+        let initialSvgSize = false;
         let originalFileName = "cnc_work";
         let parts = []; 
         let selectedIndices = new Set();
@@ -894,58 +895,30 @@
         // --- 檔案讀取功能 ---
         fileInput.onchange = (e) => {
             const file = e.target.files[0];
-            if(!file) return;
+            if (!file || !supportsDesignFile(file)) return;
+            e.target.value = '';
+            rawFileData = null;
+            document.getElementById('export-gcode').disabled = true;
             fileNameDisplay.innerText = file.name;
             originalFileName = file.name.substring(0, file.name.lastIndexOf('.')) || file.name;
             fileExtension = file.name.split('.').pop().toLowerCase();
 
             const r = new FileReader();
+            r.onerror = importFailure;
             r.onload = (ev) => {
                 rawFileData = ev.target.result;
 
-                if (fileExtension === 'svg') {
-                    try {
-                        const parser = new DOMParser();
-                        const doc = parser.parseFromString(ev.target.result, 'image/svg+xml');
-                        const svgEl = doc.querySelector('svg');
-                        if (svgEl) {
-                            let svgWidthInMm = null;
-                            const widthAttr = svgEl.getAttribute('width');
-                            const viewBoxAttr = svgEl.getAttribute('viewBox');
-
-                            if (widthAttr && !widthAttr.includes('%')) {
-                                const val = parseFloat(widthAttr);
-                                const unit = widthAttr.replace(/[\d\s\.\-]/g, '').toLowerCase();
-                                if (unit === 'mm') {
-                                    svgWidthInMm = val;
-                                } else if (unit === 'cm') {
-                                    svgWidthInMm = val * 10;
-                                } else if (unit === 'in') {
-                                    svgWidthInMm = val * 25.4;
-                                } else if (unit === 'px' || unit === '') {
-                                    svgWidthInMm = val * (25.4 / 96);
-                                } else {
-                                    svgWidthInMm = val * (25.4 / 96);
-                                }
-                            }
-                            
-                            if (!svgWidthInMm && viewBoxAttr) {
-                                const parts = viewBoxAttr.trim().split(/[\s,]+/);
-                                if (parts.length === 4) {
-                                    const vbW = parseFloat(parts[2]);
-                                    svgWidthInMm = vbW * (25.4 / 96);
-                                }
-                            }
-
-                            if (svgWidthInMm && svgWidthInMm > 0) {
-                                document.getElementById('target-width').value = svgWidthInMm.toFixed(2);
-                            }
-                        }
-                    } catch (err) {
-                        console.error("解析 SVG 內建實體尺寸失敗:", err);
+                try {
+                    const width = document.getElementById('target-width');
+                    initialSvgSize = fileExtension === 'svg';
+                    if (fileExtension === 'dxf') {
+                        rawFileData = GordixDXF.parse(rawFileData);
+                        if (rawFileData.insunits && rawFileData.size > 0) width.value = rawFileData.size;
                     }
+                } catch (error) {
+                    rawFileData = null;
+                    return importFailure(error);
                 }
-
                 document.getElementById('process-img-btn').click();
             };
 
@@ -970,14 +943,15 @@
                 const rawPaths = await parseBitmap(rawFileData, targetW, smoothTol);
                 vectorPaths = rawPaths.map(p => ({ points: p, layer: "Bitmap" }));
             } else if (fileExtension === 'svg') {
-                vectorPaths = parseSVG(rawFileData, targetW, smoothTol);
+                vectorPaths = parseSVG(rawFileData, initialSvgSize ? null : targetW, smoothTol);
+                initialSvgSize = false;
             } else if (fileExtension === 'dxf') {
                 vectorPaths = parseDXF(rawFileData, targetW, smoothTol);
             }
 
-            if (vectorPaths.length > 0) {
-                processVectorIntoParts(vectorPaths);
-            }
+            if (!vectorPaths.length) throw Error('No visible paths');
+            processVectorIntoParts(vectorPaths);
+            document.getElementById('export-gcode').disabled = false;
         }
 
         // 解析進行中又有新的調整時，只記下「需要再跑一次」，結束後以最新參數重跑，避免重疊執行
@@ -991,6 +965,9 @@
                     processPending = false;
                     await doProcess();
                 } while (processPending);
+            } catch (error) {
+                document.getElementById('export-gcode').disabled = true;
+                importFailure(error);
             } finally {
                 processing = false;
             }
@@ -1024,8 +1001,9 @@
         let bitmapCache = { url: null, w: 0, h: 0, data: null };
         function loadBitmapPixels(dataUrl) {
             if (bitmapCache.url === dataUrl && bitmapCache.data) return Promise.resolve(bitmapCache);
-            return new Promise((resolve) => {
+            return new Promise((resolve, reject) => {
                 const img = new Image();
+                img.onerror = () => reject(Error("Invalid image"));
                 img.onload = () => {
                     const canvas = document.getElementById('hidden-canvas');
                     const ctx = canvas.getContext('2d');
@@ -1050,7 +1028,8 @@
             for (let y = 1; y < h - 1; y++) {
                 for (let x = 1; x < w - 1; x++) {
                     const i = (y * w + x) * 4;
-                    if (src[i] * 0.299 + src[i+1] * 0.587 + src[i+2] * 0.114 < threshold) mask[y * w + x] = 1;
+                    const alpha = src[i+3] / 255;
+                    if ((src[i] * 0.299 + src[i+1] * 0.587 + src[i+2] * 0.114) * alpha + 255 * (1 - alpha) < threshold) mask[y * w + x] = 1;
                 }
             }
             const isBlack = (x, y) => {
@@ -1292,21 +1271,21 @@
                 } else {
                     let pts = [];
                     if (type === 'rect') {
-                        const x = parseFloat(el.getAttribute('x')||0), y = parseFloat(el.getAttribute('y')||0);
-                        const w = parseFloat(el.getAttribute('width')||0), h = parseFloat(el.getAttribute('height')||0);
+                        const x = el.x.baseVal.value, y = el.y.baseVal.value;
+                        const w = el.width.baseVal.value, h = el.height.baseVal.value;
                         const rawPts = [{x, y}, {x: x+w, y}, {x: x+w, y: y+h}, {x, y: y+h}, {x, y}];
                         pts = rawPts.map(pt => transformPoint(pt.x, pt.y));
                     } else if (type === 'circle' || type === 'ellipse') {
-                        const cx = parseFloat(el.getAttribute('cx')||0), cy = parseFloat(el.getAttribute('cy')||0);
-                        const rx = type === 'circle' ? parseFloat(el.getAttribute('r')||0) : parseFloat(el.getAttribute('rx')||0);
-                        const ry = type === 'circle' ? rx : parseFloat(el.getAttribute('ry')||0);
+                        const cx = el.cx.baseVal.value, cy = el.cy.baseVal.value;
+                        const rx = type === 'circle' ? el.r.baseVal.value : el.rx.baseVal.value;
+                        const ry = type === 'circle' ? rx : el.ry.baseVal.value;
                         for (let i = 0; i <= 64; i++) {
                             const a = (i / 64) * Math.PI * 2;
                             pts.push(transformPoint(cx + Math.cos(a) * rx, cy + Math.sin(a) * ry));
                         }
                     } else if (type === 'line') {
-                        const x1 = parseFloat(el.getAttribute('x1')||0), y1 = parseFloat(el.getAttribute('y1')||0);
-                        const x2 = parseFloat(el.getAttribute('x2')||0), y2 = parseFloat(el.getAttribute('y2')||0);
+                        const x1 = el.x1.baseVal.value, y1 = el.y1.baseVal.value;
+                        const x2 = el.x2.baseVal.value, y2 = el.y2.baseVal.value;
                         pts = [transformPoint(x1, y1), transformPoint(x2, y2)];
                     } else if (type === 'polyline' || type === 'polygon') {
                         const pstr = (el.getAttribute('points') || '').trim().split(/[\s,]+/);
@@ -1329,6 +1308,10 @@
             });
 
             // 移除臨時 DOM 容器
+            if (targetW === null && paths.length) {
+                targetW = layout.size(paths.map(p => p.points));
+                document.getElementById('target-width').value = +targetW.toFixed(5);
+            }
             document.body.removeChild(tempContainer);
 
             return scaleVectorPaths(paths, targetW);
@@ -1337,15 +1320,10 @@
         // --- DXF 向量解析與圖層讀取 ---
         function parseDXF(dxfString, targetW, smoothTol) {
             // 曲線 (SPLINE / ELLIPSE / bulge / INSERT) 由 dxf-curves.js 處理
-            try {
-                const paths = GordixDXF.parse(dxfString).paths
-                    .filter(p => p.points.length > 1)
-                    .map(p => ({ points: simplifyPath(p.points, smoothTol), layer: p.layer || "Default" }));
-                return scaleVectorPaths(paths, targetW);
-            } catch(e) {
-                console.error("DXF Parse Error", e);
-                return [];
-            }
+            const drawing = typeof dxfString === 'string' ? GordixDXF.parse(dxfString) : dxfString;
+            const paths = drawing.paths.filter(p => p.points.length > 1)
+                .map(p => ({ points: simplifyPath(p.points, smoothTol), layer: p.layer || "Default" }));
+            return scaleVectorPaths(paths, targetW);
         }
 
         function scaleVectorPaths(paths, targetW) {
@@ -1356,7 +1334,9 @@
                 maxX = Math.max(maxX, pt.x); maxY = Math.max(maxY, pt.y);
             }));
 
-            const curW = maxX - minX;
+            // For a vertical line use its length, not a zero width, as the reference.
+            const curW = maxX - minX || maxY - minY;
+            if (!(curW > 0) || !(targetW > 0)) throw Error('Invalid dimensions');
             const scale = targetW / curW;
             const offsetX = -minX * scale;
             const offsetY = -minY * scale;
@@ -1901,7 +1881,7 @@
             const val = parseFloat(e.target.value); if(!val) return;
             let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
             selectedIndices.forEach(idx => { parts[idx].rawPath.forEach(pt => { minX = Math.min(minX, pt.x); maxX = Math.max(maxX, pt.x); minY = Math.min(minY, pt.y); maxY = Math.max(maxY, pt.y); }); });
-            document.getElementById('resize-h').value = (val * (maxY - minY) / (maxX - minX)).toFixed(2);
+            if (maxX > minX) document.getElementById('resize-h').value = (val * (maxY - minY) / (maxX - minX)).toFixed(2);
         };
 
         document.getElementById('job-f').oninput = (e) => {
@@ -1936,7 +1916,7 @@
 
             let minX = Infinity, maxX = -Infinity;
             selectedIndices.forEach(idx => { parts[idx].rawPath.forEach(pt => { minX = Math.min(minX, pt.x); maxX = Math.max(maxX, pt.x); }); });
-            const groupScale = parseFloat(document.getElementById('resize-w').value) / (maxX - minX);
+            const groupScale = (maxX > minX ? parseFloat(document.getElementById('resize-w').value) / (maxX - minX) : parseFloat(document.getElementById('resize-h').value) / (maxY - minY));
 
             selectedIndices.forEach(idx => {
                 parts[idx].toolpath = null;

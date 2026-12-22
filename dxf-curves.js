@@ -7,7 +7,7 @@
  *   LINE, LWPOLYLINE (含 bulge 圓弧), POLYLINE/VERTEX (含 bulge), CIRCLE, ARC,
  *   ELLIPSE (含部分橢圓), SPLINE (NURBS: 節點 + 權重；無控制點時用擬合點),
  *   INSERT (展開 BLOCK：基準點、比例、旋轉、巢狀、陣列)
- * 座標保持 DXF 原始座標 (Y 向上)，與舊版處理一致。
+ * 座標換算為 mm (Y 向上)，未指定單位時保留原數值。
  * OCS 擠出方向 Z<0 (鏡像) 時會將 X 反轉。
  */
 (function () {
@@ -226,11 +226,14 @@
 
     function entityToPaths(ent, ctx, out, xf, depth) {
         var c = ent.codes, layer = firstStr(c, 8, '0'), r;
+        if (first(c, 60, 0) || first(c, 67, 0) || ctx.hidden.has(layer.toUpperCase())) return;
         var push = function (pts, closed) {
             if (!pts || pts.length < 2) return;
             out.push({ points: pts.map(xf), layer: layer, closed: !!closed });
         };
         switch (ent.type) {
+            case 'TEXT': case 'MTEXT': case 'HATCH': case 'IMAGE':
+                throw Error('DXF ' + ent.type + ': convert to curves first / 請先轉為曲線 / 曲線に変換してください');
             case 'LINE':
                 push([{ x: first(c, 10, 0), y: first(c, 20, 0) }, { x: first(c, 11, 0), y: first(c, 21, 0) }]);
                 break;
@@ -273,9 +276,9 @@
                 break;
             }
             case 'INSERT': {
-                if (depth > 16) break;
+                if (depth > 16) throw Error('Invalid DXF INSERT');
                 var name = firstStr(c, 2, ''), blk = ctx.blocks[name];
-                if (!blk) break;
+                if (!blk) throw Error('Missing DXF block: ' + name);
                 var ix = first(c, 10, 0), iy = first(c, 20, 0);
                 var sx = first(c, 41, 1), sy = first(c, 42, 1);
                 var rot = first(c, 50, 0) * Math.PI / 180;
@@ -323,6 +326,7 @@
     }
 
     function parse(text) {
+        if (text.includes('\0') || /^AutoCAD Binary DXF/.test(text)) throw Error('ASCII DXF only');
         var pairs = readPairs(text);
         var sections = {}, insunits = 0;
         for (var h = 0; h + 1 < pairs.length; h++) {
@@ -338,7 +342,14 @@
             }
         }
 
-        var ctx = { blocks: {} };
+        var ctx = { blocks: Object.create(null), hidden: new Set() };
+        if (sections.TABLES) {
+            for (const rec of splitEntities(pairs, ...sections.TABLES)) {
+                if (rec.type === 'LAYER' && (first(rec.codes, 62, 7) < 0 || (first(rec.codes, 70, 0) & 1))) {
+                    ctx.hidden.add(firstStr(rec.codes, 2, '').toUpperCase());
+                }
+            }
+        }
         if (sections.BLOCKS) {
             var bents = attachVertices(splitEntities(pairs, sections.BLOCKS[0], sections.BLOCKS[1]));
             var curB = null;
@@ -365,7 +376,18 @@
             if (first(e.codes, 67, 0) === 1) return;
             entityToPaths(e, ctx, paths, id, 0);
         });
-        return { paths: paths, insunits: insunits };
+        // Resolve INSUNITS once for every importer. Unitless drawings retain their numeric dimensions.
+        const mm = [1,25.4,304.8,1609344,1,10,1000,1e6,0.0000254,0.0254,914.4,1e-7,1e-6,0.001,100,10000,100000,1e12,1.495978707e14,9.4607304725808e18,3.085677581491367e19,1200000/3937,100000/3937,3600000/3937,6336000000/3937][insunits];
+        if (!mm) throw Error('Unsupported DXF $INSUNITS: ' + insunits);
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (const path of paths) for (const p of path.points) {
+            p.x *= mm;
+            p.y *= mm;
+            if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) throw Error('Invalid DXF coordinate');
+            minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+            minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+        }
+        return { paths, insunits, size: maxX - minX || maxY - minY };
     }
 
     window.GordixDXF = { parse: parse };

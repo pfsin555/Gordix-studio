@@ -28,6 +28,9 @@ async function checkLayout() {
     const cases = [
         ['rows', '<defs>' + panel + '</defs><use href="#panel"/>' +
             '<g transform="translate(0 20)"><svg><use href="#panel"/></svg></g>', 10, 25, 0, 5],
+        ['hidden', panel + '<g display="none">' + panel + '</g><g visibility="hidden">' + panel + '</g><use href="#panel" x="30"/>'],
+        ['css', panel + '<g style="transform:translateX(30px)">' + panel + '</g>'],
+        ['percent', panel + '<use href="#panel" x="30%"/>'],
         ['groups', panel + '<g transform="translate(30 0)">' + panel + '</g>'],
         ['nested viewport', panel + '<svg x="30" width="10" height="5" viewBox="0 0 10 5">' + panel + '</svg>'],
         ['outer transform', panel + '<g transform="translate(30 0)"><svg>' + panel + '</svg></g>'],
@@ -42,6 +45,18 @@ async function checkLayout() {
     ];
     const failures = [];
     for (const [page, parse] of Object.entries(importers)) {
+        const wrap = body => '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm" viewBox="0 0 10 5">' + body + '</svg>';
+        const full = await parse(wrap(panel),100);
+        const extent = path => Math.max(...path.map(p=>p.x)) - Math.min(...path.map(p=>p.x));
+        if (page === 'vc' && Math.abs(extent(full[0])-100) > 0.01) failures.push('V-carve mm');
+        const vertical = await parse(wrap('<path d="M0 0V5"/>'),50);
+        if (vertical[0].some(p=>!Number.isFinite(p.x+p.y)) || extent(vertical[0]) !== 0)
+            failures.push(page + ' vertical');
+        if (page === 'draw' && Math.abs(vertical.sizeMM-50)>0.01) failures.push('vertical height');
+        for (const body of ['<text>ABC</text>', '<image href="data:,"/>', '<g mask="url(#m)">'+panel+'</g>']) {
+            try { await parse(wrap(panel + body),100); failures.push(page + ' missing warning ' + body); }
+            catch (error) { if (!error.message.includes('SVG')) throw error; }
+        }
         for (const [name, body, width = 40, height = 5, left = 30, secondHeight = height] of cases) {
             const svg = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="100">' + body + '</svg>';
             const paths = await parse(name === 'no xmlns' ? svg.replace(/ xmlns="[^"]+"/, '') : svg, width);

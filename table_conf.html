@@ -588,33 +588,40 @@
             draw();
         }
 
+        function parseTableConfig(text) {
+            const changes = {};
+            const entry = /^TABLE(\d+)([ESWNDXY])(?:\s*=\s*|\s+)([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*(?:[;#].*)?$/i;
+            for (const raw of text.split(/\r\n?|\n/)) {
+                const line = raw.trim();
+                if (!/^TABLE\d/i.test(line)) continue;
+                const match = line.match(entry);
+                if (!match) throw Error('CFG: ' + line);
+                const id = Number(match[1]), key = match[2].toUpperCase();
+                let value = Number(match[3]);
+                if (!allTables[id] || !Number.isFinite(value)) throw Error('CFG: ' + line);
+                if ('ESWN'.includes(key)) value = Math.max(600, Math.min(2600, value));
+                if (key === 'D') value = Math.min(2990, Math.max(0, value));
+                (changes[id] ||= {})[key] = value;
+            }
+            if (!Object.keys(changes).length) throw Error('CFG: TABLE1E 1460');
+            return changes;
+        }
+
         function handleFileUpload(event) {
             const file = event.target.files[0];
             if (!file) return;
+            event.target.value = '';
+            if (!/\.cfg$/i.test(file.name)) return alert('.cfg');
             const reader = new FileReader();
-            reader.onload = function(e) {
-                const lines = e.target.result.split(/\r?\n/);
-                const regex = /TABLE(\d+)([ESWNDXY])\s+([\d.]+)/i;
-                lines.forEach(line => {
-                    const match = line.trim().match(regex);
-                    if (match) {
-                        const id = parseInt(match[1]);
-                        const key = match[2].toUpperCase();
-                        let val = parseFloat(match[3]);
-
-                        // 確保匯入的數據也符合限制
-                        if (['E', 'S', 'W', 'N'].includes(key)) {
-                            if (val < 600) val = 600;
-                            if (val > 2600) val = 2600;
-                        } else if (key === 'D') {
-                            if (val > 2990) val = 2990;
-                        }
-
-                        if (allTables[id]) allTables[id][key] = val;
-                    }
-                });
-                switchTable(currentTableId);
-                event.target.value = ''; 
+            reader.onerror = () => alert(reader.error.message);
+            reader.onload = () => {
+                try {
+                    const changes = parseTableConfig(reader.result);
+                    for (const [id, patch] of Object.entries(changes)) Object.assign(allTables[id], patch);
+                    switchTable(currentTableId);
+                } catch (error) {
+                    alert(({zh:'無效設定',en:'Invalid settings',ja:'無効な設定'})[currentLang] + '\n' + error.message);
+                }
             };
             reader.readAsText(file);
         }
@@ -729,7 +736,7 @@
             // 在加工範圍方框內上方標註長與寬尺寸 (例如: 2280x1038)
             const waWidth = xDisp * 2;
             const waHeight = yDisp * 2;
-            const dimText = `${waWidth}x${waHeight}`;
+            const dimText = GordixUnits.enabled ? `${GordixUnits.inch(waWidth)} × ${GordixUnits.inch(waHeight)} in` : `${waWidth}x${waHeight}`;
             
             ctx.font = "bold 20px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
             const textWidth = ctx.measureText(dimText).width;
@@ -749,7 +756,7 @@
 
             ctx.restore();
 
-            document.getElementById('wa-info').innerText = `(±${xDisp}, ±${yDisp})`;
+            document.getElementById('wa-info').innerText = `(±${xDisp}, ±${yDisp})` + (GordixUnits.enabled ? ` / (±${GordixUnits.inch(xDisp)}, ±${GordixUnits.inch(yDisp)}) in` : "");
 
             // 繪製線條
             ctx.save();
@@ -849,6 +856,7 @@
             // 讀取並同步語系設定 (優先使用統一儲存鍵值 gordix-lang)
             currentLang = GordixLang.initial();
             GordixLang.mount(document.getElementById('lang-tabs'), currentLang, setLang);
+            window.addEventListener('gordix-units', () => draw());
 
             // 讀取並同步主題設定 (優先使用統一儲存鍵值 gordix-theme)
             const savedTheme = localStorage.getItem('gordix-theme');
