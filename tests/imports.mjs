@@ -20,6 +20,8 @@ function loadFunctions(page, names, spaces = 4) {
         vm.runInContext(html.slice(i,html.indexOf(end,i)+end.length),ctx);
     }
 }
+vm.runInContext(source('lang-tabs.js'),ctx);
+ctx.GordixUnits = ctx.window.GordixUnits;
 const g = source('Gcodetrans.html');
 vm.runInContext(g.slice(g.indexOf('function formatNum('),g.indexOf('function detectOriginalDepth(')),ctx);
 loadFunctions('Gcodetrans',['generateGcode','applyThicknessAdjustment','applyFeedrateAdjustment','applyTabsToPaths','transformPathData','compileSegmentsToGcode']);

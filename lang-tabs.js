@@ -95,90 +95,162 @@
     window.GordixLang = { initial: initial, mount: mount, paint: paint, isValid: isValid };
 })();
 
-// The machine and input fields stay metric. Imperial readouts never feed back into toolpaths.
+// All geometry, machining settings and files stay in mm and mm/min.
+// Only these UI fields cross the unit boundary. Angles, ratios and pixels never do.
 window.GordixUnits = (() => {
-    const key = 'gordix-show-inches';
-    let enabled = false;
-    try { enabled = localStorage.getItem(key) === '1'; } catch {}
-    const inch = mm => String(+(Number(mm) / 25.4).toFixed(5));
-    const fields = 'target-width resize-w resize-h resolution job-f tab-w tab-h mill-d mill-depth mill-step path-overlap segment-length fill-spacing pen-diameter feed-rate offsetX offsetY resInput origThickInput targetThickInput targetFeedrateInput targetZFeedrateInput retractHeightInput tabWidthInput tabHeightInput imgWidthInput valN valS valE valW valD'.split(' ');
-    const feeds = new Set(['job-f','feed-rate','targetFeedrateInput','targetZFeedrateInput']);
-    const refreshers = [];
-    function addField(input) {
-        const feed = feeds.has(input.id);
-        const caption = document.createElement('output');
-        caption.setAttribute('for', input.id);
-        caption.className = 'gx-imperial';
-        const anchor = input.closest('.input-card') || (input.id === 'pen-diameter' ? input.parentElement : input);
-        anchor.after(caption);
-        const update = () => {
-            const value = input.valueAsNumber;
-            const text = Number.isFinite(value) ? inch(value) + (feed ? ' in/min' : ' in') : '';
-            if (caption.textContent !== text) caption.textContent = text;
-        };
-        input.addEventListener('input', update);
-        input.addEventListener('change', update);
-        refreshers.push(update);
+    const key = 'gordix-studio1-display-unit';
+    const dimensions = new Set((
+        'target-width resize-w resize-h resolution job-f tab-w tab-h mill-d mill-depth mill-step path-overlap ' +
+        'segment-length fill-spacing pen-diameter feed-rate offsetX offsetY resInput origThickInput targetThickInput ' +
+        'targetFeedrateInput targetZFeedrateInput retractHeightInput tabWidthInput tabHeightInput imgWidthInput ' +
+        'valN valS valE valW valD calc-diameter'
+    ).split(' '));
+    const cache = new WeakMap();
+    const limits = new WeakMap();
+    let imperial = false;
+    const inch = mm => String(+(Number(mm) / 25.4).toFixed(6));
+    const field = ref => typeof ref === 'string' ? document.getElementById(ref) : ref;
+
+    function parseInches(value) {
+        const text = value.trim().replace(/(?:in|″|")$/i, '').trim();
+        const f = text.match(/^([+-]?)(?:(\d+)\s+)?(\d+)\s*\/\s*(\d+)$/);
+        if (f) return +f[4] ? (f[1] === '-' ? -1 : 1) * (Number(f[2] || 0) + f[3] / f[4]) : NaN;
+        return /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text) ? Number(text) : NaN;
     }
-    function annotate(node, feed = false) {
-        const values = node.textContent.replaceAll(',','').match(/[+-]?\d+(?:\.\d+)?/g);
-        if (!values) { node.removeAttribute('data-inch'); return; }
-        const join = node.classList.contains('dimension-badge') || node.id === 'coord-range' ? ' × ' : ' – ';
-        const text = values.slice(0,2).map(inch).join(join) + (feed ? ' in/min' : ' in');
-        if (node.dataset.inch !== text) node.dataset.inch = text;
+
+    function read(ref) {
+        const el = field(ref);
+        if (!el || !el.value.trim()) return NaN;
+        const saved = cache.get(el);
+        if (saved && saved.text === el.value) return saved.mm;
+        if (!imperial || !dimensions.has(el.id)) return Number(el.value);
+        return Math.round(parseInches(el.value) * 25.4 * 1e9) / 1e9;
     }
-    function refresh() {
-        if (!enabled) return;
-        refreshers.forEach(update => update());
-        document.querySelectorAll('.dimension-badge,#boundsTable td,#out-doc,#calc-diameter-val,#offset-preview').forEach(n => annotate(n));
-        const stats = document.getElementById('coord-range');
-        if (stats && stats.textContent.includes('mm')) annotate(stats);
-        else stats?.removeAttribute('data-inch');
-        const feed = document.getElementById('out-feed');
-        if (feed) {
-            annotate(feed, true);
-            document.querySelectorAll('tbody tr').forEach(row => {
-                const laser = row.closest('#laser-table-body');
-                const cell = row.cells[laser ? 2 : 3];
-                if (cell) annotate(cell, true);
-                if (!laser && row.cells[4]) annotate(row.cells[4]);
-            });
+
+    function write(ref, value) {
+        const el = field(ref);
+        if (!dimensions.has(el.id)) { el.value = value; return; }
+        const mm = value === '' ? NaN : Number(value);
+        el.value = Number.isFinite(mm) ? (imperial ? inch(mm) : String(value)) : '';
+        cache.set(el, {text:el.value, mm});
+    }
+
+    function limit(ref, name, mm) {
+        const el = field(ref);
+        if (!limits.has(el)) limits.set(el, {});
+        limits.get(el)[name] = mm;
+        if (mm == null) el.removeAttribute(name);
+        else el.setAttribute(name, imperial && mm !== 'any' ? String(mm / 25.4) : String(mm));
+    }
+
+    const originals = new WeakMap();
+    function renderText(node, kind) {
+        const saved = originals.get(node);
+        const source = saved && node.data === saved.display ? saved.source : node.data;
+        let display = source;
+        if (imperial) {
+            if (kind === 'numbers') {
+                display = source.replace(/-?\d+(?:\.\d+)?/g, inch);
+            } else if (kind === 'feed') {
+                display = source.replace(/\s*\((F|mm\/min)\)/,'') + ' (in/min)';
+            } else {
+                display = source.replace(/(-?\d+(?:\.\d+)?)(\s*[x×~～–]\s*-?\d+(?:\.\d+)?)?\s*mm/g,
+                    (_, first, tail) => inch(first) + (tail || '').replace(/-?\d+(?:\.\d+)?/g, inch) + ' in')
+                    .replace(/\bmm\b/g, 'in');
+                if (kind === 'help') display = display.replace(/\b0\.1\b/g,inch(0.1));
+                if (kind === 'length' && !/\bin\b/.test(display)) display += ' (in)';
+            }
+        }
+        if (node.data !== display) node.data = display;
+        originals.set(node,{source,display});
+    }
+    function renderLabels() {
+        const labels = 'label,[data-i18n],#segment-val-text,#offset-preview,#coord-range,#pen-diameter + span,' +
+            '#depth-limit-hint,#stepover-limit-hint,#ui-range-label,#tabHint,#tabWarning div,#tab-warning div,#laser-table-body td:first-child,.dimension-badge,#calc-diameter-val,#out-doc';
+        const numeric = '#boundsTable td,#out-feed,#laser-table-body td:nth-child(3),' +
+            '#gx-machining-table tbody td:nth-child(4),#gx-machining-table tbody td:nth-child(5)';
+        for (const el of document.querySelectorAll(labels + ',' + numeric)) {
+            const kind = el.matches(numeric) ? 'numbers' :
+                el.id === 'resolution-help' ? 'help' :
+                el.matches('[data-i18n="groupSize"],[data-i18n="resolution"],[data-i18n="totalDepth"],[data-i18n="stepDown"],[data-i18n="toolDia"]') ? 'length' :
+                el.matches('[data-i18n="feedRate"],[data-i18n="th-feed"],[data-i18n="out-feed-title"],#i18n-label-feed') ? 'feed' : 'label';
+            for (const node of el.childNodes) if (node.nodeType === 3 && node.data.trim()) renderText(node,kind);
         }
     }
+
     function mount(container) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'gx-lang-btn';
-        button.id = 'gx-units';
-        button.textContent = 'mm + in';
-        button.title = '顯示英吋與英吋/分，輸入維持公制 / Show inches and in/min. Inputs stay metric. / インチ併記（入力はミリ）';
-        button.setAttribute('aria-label',button.title);
-        container.appendChild(button);
-        const paint = () => {
-            button.setAttribute('aria-pressed', String(enabled));
-            button.classList.toggle('gx-lang-on',enabled);
-            document.documentElement.classList.toggle('gx-inches', enabled);
-            refresh();
+        const selector = document.createElement('select');
+        selector.id = 'gx-units';
+        selector.setAttribute('aria-label','單位 / Units / 単位');
+        selector.add(new Option('mm','mm'));
+        selector.add(new Option('in','in'));
+        selector.style.cssText = 'width:auto;min-width:0;padding:4px;border-radius:6px;background:#fff;color:#0f172a;font:700 12px system-ui;cursor:pointer';
+        container.appendChild(selector);
+        const fields = Array.from(dimensions,field).filter(Boolean);
+        for (const el of fields) {
+            const attrs = {};
+            for (const name of ['min','max','step']) if (el.hasAttribute(name)) attrs[name] = el.getAttribute(name);
+            limits.set(el,attrs);
+            // Allow intermediate text such as "1 /" without applying a partial cut depth.
+            el.addEventListener('input', event => {
+                if (!imperial || el.type === 'range') return;
+                const value = read(el);
+                const {min,max} = limits.get(el);
+                if (!Number.isFinite(value) || (min != null && value < min) || (max != null && value > max)) {
+                    event.stopImmediatePropagation();
+                }
+            }, true);
+            el.addEventListener('blur', () => {
+                if (!imperial || el.type === 'range' || el.readOnly) return;
+                const mm = read(el);
+                if (el.value === cache.get(el)?.text) return;
+                const {min,max} = limits.get(el);
+                if (!Number.isFinite(mm)) {
+                    write(el,cache.get(el)?.mm);
+                    el.setCustomValidity(({en:'Invalid inches. Enter 0.25 or 1/4.',ja:'インチ値を 0.25 または 1/4 の形式で入力してください。'})[document.documentElement.lang] || '英吋格式錯誤，請輸入 0.25 或 1/4。');
+                    el.reportValidity();
+                    el.setCustomValidity('');
+                } else {
+                    const clamped = Math.max(min ?? -Infinity,Math.min(max ?? Infinity,mm));
+                    write(el,clamped);
+                    if (clamped === mm) return;
+                }
+                el.dispatchEvent(new Event('input',{bubbles:true}));
+            }, true);
+        }
+        function apply(unit) {
+            const values = fields.map(read);
+            imperial = unit === 'in';
+            selector.value = imperial ? 'in' : 'mm';
+            fields.forEach((el,i) => {
+                if (el.type !== 'range') {
+                    el.type = imperial ? 'text' : 'number';
+                    el.inputMode = 'decimal';
+                    el.classList.toggle('gx-inch-input',imperial);
+                }
+                for (const [name,value] of Object.entries(limits.get(el))) limit(el,name,value);
+                write(el,values[i]);
+            });
+            renderLabels();
             window.dispatchEvent(new Event('gordix-units'));
+        }
+        selector.onchange = () => {
+            apply(selector.value);
+            try { localStorage.setItem(key,selector.value); } catch {}
         };
-        button.onclick = () => {
-            enabled = !enabled;
-            try { localStorage.setItem(key,enabled ? '1' : '0'); } catch {}
-            paint();
-        };
-        window.addEventListener('pageshow', () => {
-            try { enabled = localStorage.getItem(key) === '1'; } catch {}
-            paint();
-        });
-        const style = document.createElement('style');
-        style.textContent = '.gx-imperial{display:none}.gx-inches .gx-imperial:not(:empty),.gx-inches [data-inch]::after{display:block;content:attr(data-inch);font:600 11px/1.5 ui-monospace,monospace;color:#0369a1;white-space:normal}.dark.gx-inches .gx-imperial,.dark.gx-inches [data-inch]::after,.gx-inches .dark .gx-imperial,.gx-inches .dark [data-inch]::after{color:#7dd3fc}#gx-units{white-space:nowrap}';
-        document.head.append(style);
-        fields.map(id=>document.getElementById(id)).filter(Boolean).forEach(addField);
-        // File import and object selection also set values without firing input events.
-        const observer = new MutationObserver(refresh);
-        observer.observe(document.body,{childList:true,subtree:true,characterData:true});
-        for (const event of ['input','change','click','focusout']) document.addEventListener(event,refresh);
-        paint();
+        function restore() {
+            let unit = 'mm';
+            try { unit = localStorage.getItem(key) || (localStorage.getItem('gordix-show-inches') === '1' ? 'in' : 'mm'); } catch {}
+            if (selector.value !== unit || imperial !== (unit === 'in')) apply(unit);
+        }
+        restore();
+        window.addEventListener('pageshow',restore);
+        window.addEventListener('storage', e => { if (e.key === key) restore(); });
+        // Only observe rendered text. Do not alter numeric inputs or serialized files here.
+        new MutationObserver(records => {
+            if (!imperial) return;
+            if (records.some(r => r.target.namespaceURI !== 'http://www.w3.org/2000/svg')) renderLabels();
+        }).observe(document.body,{subtree:true,childList:true,characterData:true});
     }
-    return {mount, inch, get enabled(){ return enabled; }};
+    return {mount, read, write, limit, inch, get enabled(){return imperial;}};
 })();

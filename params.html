@@ -207,7 +207,7 @@
                     </button>
                 </div>
                 <div class="overflow-x-auto">
-                    <table class="w-full text-left text-sm">
+                    <table id="gx-machining-table" class="w-full text-left text-sm">
                         <thead class="bg-slate-100 text-slate-600 font-bold border-b border-slate-200 dark:bg-slate-950 dark:text-slate-400 dark:border-slate-800">
                             <tr>
                                 <th class="p-3 md:p-4 whitespace-nowrap" data-i18n="th-material">材質</th>
@@ -625,12 +625,12 @@
             const mat = document.getElementById('calc-material').value;
             if (['acrylic', 'doublecolor', 'aluminum'].includes(mat)) {
                 // 壓克力 / POM、雙色板 / ABS、鋁合金 / 軟金屬 ➔ 預設：1/8" (or 3mm) 1刃 上旋
-                document.getElementById('calc-diameter').value = 3.175;
+                GordixUnits.write('calc-diameter', 3.175);
                 setFlutes(1);
                 setCutterType('upcut');
             } else {
                 // 軟木、膠合板、硬木、代木 ➔ 預設：1/4" (or 6mm) 2刃 下旋
-                document.getElementById('calc-diameter').value = 6.35;
+                GordixUnits.write('calc-diameter', 6.35);
                 setFlutes(2);
                 setCutterType('downcut');
             }
@@ -821,7 +821,7 @@
 
         // --- 8. CNC 計算器與進給範圍化邏輯 ---
         function setPresetDiameter(val) {
-            document.getElementById('calc-diameter').value = val;
+            GordixUnits.write('calc-diameter', val);
             calculateParams();
         }
 
@@ -865,7 +865,7 @@
 
         function calculateParams() {
             const material = document.getElementById('calc-material').value;
-            const diameter = parseFloat(document.getElementById('calc-diameter').value);
+            const diameter = GordixUnits.read('calc-diameter');
             
             document.getElementById('calc-diameter-val').innerText = `${diameter.toFixed(3)} mm`;
 

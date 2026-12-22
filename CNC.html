@@ -481,8 +481,8 @@
         function tabCountForLength(L) { return L <= 200 ? 2 : (L <= 600 ? 3 : 4); }
 
         function readTabParams() {
-            let w = parseFloat(document.getElementById('tab-w').value);
-            let h = parseFloat(document.getElementById('tab-h').value);
+            let w = GordixUnits.read('tab-w');
+            let h = GordixUnits.read('tab-h');
             if (isNaN(w)) w = 5;
             if (isNaN(h)) h = 3;
             return { tabW: Math.max(3, Math.min(8, w)), tabH: Math.max(2, Math.min(6, h)) };
@@ -685,7 +685,7 @@
             let msgs = [];
             if (useTab && selectedIndices.size > 0) {
                 const tp = readTabParams();
-                const depth = parseFloat(document.getElementById('mill-depth').value) || 3;
+                const depth = GordixUnits.read('mill-depth') || 3;
                 selectedIndices.forEach(idx => {
                     const p = parts[idx];
                     if (!p) return;
@@ -913,7 +913,7 @@
                     initialSvgSize = fileExtension === 'svg';
                     if (fileExtension === 'dxf') {
                         rawFileData = GordixDXF.parse(rawFileData);
-                        if (rawFileData.insunits && rawFileData.size > 0) width.value = rawFileData.size;
+                        if (rawFileData.insunits && rawFileData.size > 0) GordixUnits.write(width, rawFileData.size);
                     }
                 } catch (error) {
                     rawFileData = null;
@@ -934,7 +934,7 @@
 
         // --- 核心解析流程 ---
         async function doProcess() {
-            const targetW = parseFloat(document.getElementById('target-width').value);
+            const targetW = GordixUnits.read('target-width');
             const smoothTol = parseFloat(document.getElementById('smooth-range').value);
             
             let vectorPaths = [];
@@ -1310,7 +1310,7 @@
             // 移除臨時 DOM 容器
             if (targetW === null && paths.length) {
                 targetW = layout.size(paths.map(p => p.points));
-                document.getElementById('target-width').value = +targetW.toFixed(5);
+                GordixUnits.write('target-width', +targetW.toFixed(5));
             }
             document.body.removeChild(tempContainer);
 
@@ -1515,11 +1515,11 @@
 
         // 批次套用加工方式到群組
         function applyBatchMethodToGroup(indices, method) {
-            const newRes = Math.max(0.1, parseFloat(document.getElementById('resolution').value) || 0.1);
-            const newF = parseFloat(document.getElementById('job-f').value) || 1000;
-            const newD = parseFloat(document.getElementById('mill-d').value) || 6.35;
-            const newDepth = parseFloat(document.getElementById('mill-depth').value) || 3.0;
-            const newStep = parseFloat(document.getElementById('mill-step').value) || 1.0;
+            const newRes = Math.max(0.1, GordixUnits.read('resolution') || 0.1);
+            const newF = GordixUnits.read('job-f') || 1000;
+            const newD = GordixUnits.read('mill-d') || 6.35;
+            const newDepth = GordixUnits.read('mill-depth') || 3.0;
+            const newStep = GordixUnits.read('mill-step') || 1.0;
             const newOverlap = Math.max(0.1, Math.min(0.9, parseFloat(document.getElementById('mill-overlap').value) || 0.5));
             const newUseTab = document.getElementById('job-use-tab').checked;
 
@@ -1636,7 +1636,7 @@
                     </button>
                 </div>
                 <div class="flex justify-between items-center ml-6">
-                    <span class="dimension-badge text-[10px]">${p.currentDim.w.toFixed(1)} x ${p.currentDim.h.toFixed(1)} mm</span>
+                    <span class="dimension-badge text-[10px]">${+p.currentDim.w.toFixed(4)} x ${+p.currentDim.h.toFixed(4)} mm</span>
                     <div class="flex items-center gap-1">
                         <span class="text-[9px] text-slate-400 dark:text-slate-500 uppercase font-bold">${i18n[currentLang].method}:</span>
                         <span class="method-badge text-[10px]">${methodText}</span>
@@ -1857,16 +1857,16 @@
                 panel.classList.remove('hidden'); hint.classList.add('hidden');
                 let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
                 selectedIndices.forEach(idx => { parts[idx].rawPath.forEach(pt => { minX = Math.min(minX, pt.x); maxX = Math.max(maxX, pt.x); minY = Math.min(minY, pt.y); maxY = Math.max(maxY, pt.y); }); });
-                document.getElementById('resize-w').value = (maxX - minX).toFixed(2);
-                document.getElementById('resize-h').value = (maxY - minY).toFixed(2);
+                GordixUnits.write('resize-w', +(maxX - minX).toFixed(6));
+                GordixUnits.write('resize-h', +(maxY - minY).toFixed(6));
                 const lastP = parts[Array.from(selectedIndices).pop()];
                 ['resolution','job-f','job-type','mill-d','mill-depth','mill-step','mill-overlap'].forEach(id => {
                     const key = id.replace('job-','').replace('mill-','');
-                    document.getElementById(id).value = lastP.jobConfig[key] || lastP.jobConfig[id.split('-')[1]];
+                    GordixUnits.write(document.getElementById(id), lastP.jobConfig[key] ?? lastP.jobConfig[id.split('-')[1]]);
                 });
                 document.getElementById('job-use-tab').checked = !!lastP.jobConfig.useTab;
-                document.getElementById('tab-w').value = lastP.jobConfig.tabW || 5;
-                document.getElementById('tab-h').value = lastP.jobConfig.tabH || 3;
+                GordixUnits.write('tab-w', lastP.jobConfig.tabW || 5);
+                GordixUnits.write('tab-h', lastP.jobConfig.tabH || 3);
             } else { panel.classList.add('hidden'); hint.classList.remove('hidden'); }
             toggleMillingOptions();
             refreshTabWarnings();
@@ -1878,14 +1878,14 @@
 
         document.getElementById('resize-w').oninput = (e) => {
             if(selectedIndices.size === 0) return;
-            const val = parseFloat(e.target.value); if(!val) return;
+            const val = GordixUnits.read(e.target); if(!val) return;
             let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
             selectedIndices.forEach(idx => { parts[idx].rawPath.forEach(pt => { minX = Math.min(minX, pt.x); maxX = Math.max(maxX, pt.x); minY = Math.min(minY, pt.y); maxY = Math.max(maxY, pt.y); }); });
-            if (maxX > minX) document.getElementById('resize-h').value = (val * (maxY - minY) / (maxX - minX)).toFixed(2);
+            if (maxX > minX) GordixUnits.write('resize-h', +(val * (maxY - minY) / (maxX - minX)).toFixed(6));
         };
 
         document.getElementById('job-f').oninput = (e) => {
-            const val = parseFloat(e.target.value);
+            const val = GordixUnits.read(e.target);
             if (!val || val <= 0) return;
             selectedIndices.forEach(idx => {
                 if (parts[idx]) {
@@ -1905,18 +1905,18 @@
 
         // 計算路徑與 Gcode 生成
         document.getElementById('apply-job-btn').onclick = () => {
-            const newRes = Math.max(0.1, parseFloat(document.getElementById('resolution').value) || 0.1);
-            const newF = parseFloat(document.getElementById('job-f').value);
+            const newRes = Math.max(0.1, GordixUnits.read('resolution') || 0.1);
+            const newF = GordixUnits.read('job-f');
             const newType = document.getElementById('job-type').value;
-            const newD = parseFloat(document.getElementById('mill-d').value);
-            const newDepth = parseFloat(document.getElementById('mill-depth').value);
-            const newStep = parseFloat(document.getElementById('mill-step').value);
+            const newD = GordixUnits.read('mill-d');
+            const newDepth = GordixUnits.read('mill-depth');
+            const newStep = GordixUnits.read('mill-step');
             const newOverlap = Math.max(0.1, Math.min(0.9, parseFloat(document.getElementById('mill-overlap').value) || 0.5));
             const newUseTab = document.getElementById('job-use-tab').checked;
 
             let minX = Infinity, maxX = -Infinity;
             selectedIndices.forEach(idx => { parts[idx].rawPath.forEach(pt => { minX = Math.min(minX, pt.x); maxX = Math.max(maxX, pt.x); }); });
-            const groupScale = (maxX > minX ? parseFloat(document.getElementById('resize-w').value) / (maxX - minX) : parseFloat(document.getElementById('resize-h').value) / (maxY - minY));
+            const groupScale = (maxX > minX ? GordixUnits.read('resize-w') / (maxX - minX) : GordixUnits.read('resize-h') / (maxY - minY));
 
             selectedIndices.forEach(idx => {
                 parts[idx].toolpath = null;

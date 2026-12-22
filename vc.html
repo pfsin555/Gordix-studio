@@ -1408,7 +1408,7 @@
                         parts[idx].rawPath.forEach(pt => { minX = Math.min(minX, pt.x); maxX = Math.max(maxX, pt.x); }); 
                     }
                 });
-                const groupScale = (maxX > minX ? parseFloat(document.getElementById('resize-w').value) / (maxX - minX) : parseFloat(document.getElementById('resize-h').value) / (maxY - minY)) || 1.0;
+                const groupScale = (maxX > minX ? GordixUnits.read('resize-w') / (maxX - minX) : GordixUnits.read('resize-h') / (maxY - minY)) || 1.0;
 
                 const overlayKey = [partsVersion, parts.map(p => p.visible ? 1 : 0).join(''),
                     Array.from(selectedIndices).sort((a, b) => a - b).join(','), groupScale, targetLayer].join('|');
@@ -1703,7 +1703,7 @@
                         </div>
                     </div>
                     <div class="flex flex-wrap gap-2 ml-6 items-center">
-                        <span class="dimension-badge">${p.currentDim.w.toFixed(1)} x ${p.currentDim.h.toFixed(1)} mm</span>
+                        <span class="dimension-badge">${+p.currentDim.w.toFixed(4)} x ${+p.currentDim.h.toFixed(4)} mm</span>
                     </div>
                 `;
                 div.onclick = (e) => {
@@ -1725,17 +1725,17 @@
         }
 
         function updateStepoverLimit() {
-            const d = parseFloat(document.getElementById('mill-d').value) || 6.0;
+            const d = GordixUnits.read('mill-d') || 6.0;
             const stepInput = document.getElementById('path-overlap');
             const limitHint = document.getElementById('stepover-limit-hint');
             const maxStepover = 0.9 * d;
 
             if (stepInput) {
-                stepInput.min = "0.10";
-                stepInput.max = maxStepover.toFixed(2);
-                const curVal = parseFloat(stepInput.value);
+                GordixUnits.limit(stepInput, 'min', 0.10);
+                GordixUnits.limit(stepInput, 'max', maxStepover.toFixed(2));
+                const curVal = GordixUnits.read(stepInput);
                 if (isNaN(curVal) || curVal > maxStepover || curVal < 0.10) {
-                    stepInput.value = (0.3 * d).toFixed(2);
+                    GordixUnits.write(stepInput, (0.3 * d).toFixed(2));
                 }
             }
             if (limitHint) {
@@ -1749,19 +1749,19 @@
             const limitHint = document.getElementById('depth-limit-hint');
 
             if (toolType === 'vbit') {
-                const d = parseFloat(document.getElementById('mill-d').value) || 6.0;
+                const d = GordixUnits.read('mill-d') || 6.0;
                 const angle = parseFloat(document.getElementById('vbit-angle').value) || 90;
                 const tanHalf = Math.tan((angle / 2) * Math.PI / 180);
                 const maxDepth = d / (2 * tanHalf);
                 if (depthInput) {
-                    depthInput.max = maxDepth.toFixed(3);
-                    if (parseFloat(depthInput.value) > maxDepth) {
-                        depthInput.value = parseFloat(maxDepth.toFixed(2));
+                    GordixUnits.limit(depthInput, 'max', maxDepth.toFixed(3));
+                    if (GordixUnits.read(depthInput) > maxDepth) {
+                        GordixUnits.write(depthInput, parseFloat(maxDepth.toFixed(2)));
                     }
                     if (limitHint) limitHint.innerText = `(Max: ${maxDepth.toFixed(1)} mm)`;
                 }
             } else {
-                if (depthInput) depthInput.removeAttribute('max');
+                if (depthInput) GordixUnits.limit(depthInput, 'max', null);
                 if (limitHint) limitHint.innerText = "";
             }
         }
@@ -1810,20 +1810,20 @@
                 panel.classList.remove('hidden'); hint.classList.add('hidden');
                 let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
                 selectedIndices.forEach(idx => { parts[idx].rawPath.forEach(pt => { minX = Math.min(minX, pt.x); maxX = Math.max(maxX, pt.x); minY = Math.min(minY, pt.y); maxY = Math.max(maxY, pt.y); }); });
-                document.getElementById('resize-w').value = (maxX - minX).toFixed(2);
-                document.getElementById('resize-h').value = (maxY - minY).toFixed(2);
+                GordixUnits.write('resize-w', +(maxX - minX).toFixed(6));
+                GordixUnits.write('resize-h', +(maxY - minY).toFixed(6));
                 const lastP = parts[Array.from(selectedIndices).pop()];
                 ['resolution','job-f','job-type','mill-d','mill-depth'].forEach(id => {
                     const key = id.replace('job-','').replace('mill-','');
                     const el = document.getElementById(id);
                     if (el) {
-                        el.value = lastP.jobConfig[key] || lastP.jobConfig[id.split('-')[1]];
+                        GordixUnits.write(el, lastP.jobConfig[key] ?? lastP.jobConfig[id.split('-')[1]]);
                     }
                 });
                 const elVBit = document.getElementById('vbit-angle');
                 if (elVBit && lastP.jobConfig.vbitAngle !== undefined) elVBit.value = lastP.jobConfig.vbitAngle;
                 const elOverlap = document.getElementById('path-overlap');
-                if (elOverlap && lastP.jobConfig.overlap !== undefined) elOverlap.value = lastP.jobConfig.overlap;
+                if (elOverlap && lastP.jobConfig.overlap !== undefined) GordixUnits.write(elOverlap, lastP.jobConfig.overlap);
                 const elAngle = document.getElementById('path-angle-select');
                 if (elAngle && lastP.jobConfig.pathAngle !== undefined) elAngle.value = lastP.jobConfig.pathAngle;
                 
@@ -3413,7 +3413,7 @@
                 if(!rawFileData) return;
                 
                 let targetWInput = document.getElementById('target-width');
-                let targetW = parseFloat(targetWInput.value) || 100;
+                let targetW = GordixUnits.read(targetWInput) || 100;
                 const smoothTol = parseFloat(document.getElementById('smooth-range').value);
                 
                 let vectorPaths = []; 
@@ -3426,7 +3426,7 @@
                         const origW = getPathsWidth(rawPaths);
                         if (origW > 0) {
                             targetW = +origW.toFixed(4) || origW;
-                            targetWInput.value = targetW;
+                            GordixUnits.write(targetWInput, targetW);
                         }
                     }
                     vectorPaths = scaleVectorPaths(rawPaths, targetW);
@@ -3436,7 +3436,7 @@
                         const origW = getPathsWidth(rawPaths);
                         if (origW > 0) {
                             targetW = +origW.toFixed(4) || origW;
-                            targetWInput.value = targetW;
+                            GordixUnits.write(targetWInput, targetW);
                         }
                     }
                     vectorPaths = scaleVectorPaths(rawPaths, targetW);
@@ -3459,14 +3459,14 @@
 
             document.getElementById('resize-w').oninput = (e) => {
                 if(selectedIndices.size === 0) return;
-                const val = parseFloat(e.target.value); if(!val) return;
+                const val = GordixUnits.read(e.target); if(!val) return;
                 let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
                 selectedIndices.forEach(idx => { parts[idx].rawPath.forEach(pt => { minX = Math.min(minX, pt.x); maxX = Math.max(maxX, pt.x); minY = Math.min(minY, pt.y); maxY = Math.max(maxY, pt.y); }); });
-                if (maxX > minX) document.getElementById('resize-h').value = (val * (maxY - minY) / (maxX - minX)).toFixed(2);
+                if (maxX > minX) GordixUnits.write('resize-h', +(val * (maxY - minY) / (maxX - minX)).toFixed(6));
             };
 
             document.getElementById('job-f').oninput = (e) => {
-                const val = parseFloat(e.target.value);
+                const val = GordixUnits.read(e.target);
                 if (!val || val <= 0) return;
                 selectedIndices.forEach(idx => {
                     if (parts[idx]) {
@@ -3534,12 +3534,12 @@
             document.getElementById('apply-job-btn').onclick = () => {
                 updateStepoverLimit();
                 updateDepthLimit(); 
-                const newRes = Math.max(0.05, parseFloat(document.getElementById('resolution').value) || 0.2);
-                const newF = parseFloat(document.getElementById('job-f').value);
+                const newRes = Math.max(0.05, GordixUnits.read('resolution') || 0.2);
+                const newF = GordixUnits.read('job-f');
                 const newType = 'vcarve';
-                const newD = parseFloat(document.getElementById('mill-d').value);
-                const newDepth = parseFloat(document.getElementById('mill-depth').value);
-                const newOverlap = parseFloat(document.getElementById('path-overlap').value) || (0.3 * newD);
+                const newD = GordixUnits.read('mill-d');
+                const newDepth = GordixUnits.read('mill-depth');
+                const newOverlap = GordixUnits.read('path-overlap') || (0.3 * newD);
                 const newPathAngle = parseInt(document.getElementById('path-angle-select').value) || 0;
                 const newVBitAngle = parseFloat(document.getElementById('vbit-angle').value) || 90;
                 const newToolType = document.getElementById('tool-type-select').value;
@@ -3547,7 +3547,7 @@
 
                 let minX = Infinity, maxX = -Infinity;
                 selectedIndices.forEach(idx => { parts[idx].rawPath.forEach(pt => { minX = Math.min(minX, pt.x); maxX = Math.max(maxX, pt.x); }); });
-                const groupScale = (maxX > minX ? parseFloat(document.getElementById('resize-w').value) / (maxX - minX) : parseFloat(document.getElementById('resize-h').value) / (maxY - minY));
+                const groupScale = (maxX > minX ? GordixUnits.read('resize-w') / (maxX - minX) : GordixUnits.read('resize-h') / (maxY - minY));
 
                 selectedIndices.forEach(idx => {
                     parts[idx].toolpath = null;

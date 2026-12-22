@@ -122,7 +122,7 @@
             margin: 0;
         }
         /* 隱藏 Firefox 的數字輸入框內建上下微調按鈕 */
-        input[type=number] {
+        input[type=number], .gx-inch-input {
             -moz-appearance: textfield;
         }
     </style>
@@ -564,7 +564,7 @@
             updateOutputFormatUI();
             
             if (originalImage) {
-                const currentScale = isSvgSource ? (1000 / parseFloat(widthInput.value)) : (previewCanvas.width / parseFloat(widthInput.value));
+                const currentScale = isSvgSource ? (1000 / GordixUnits.read(widthInput)) : (previewCanvas.width / GordixUnits.read(widthInput));
                 renderGrid(previewCanvas.width, previewCanvas.height, currentScale);
                 // 變更主題時，若為 SVG / DXF 來源，則一併重繪畫布底圖與背景線條以適應對比
                 if (isSvgSource) {
@@ -628,7 +628,7 @@
         }
 
         function updateToolTypeUI() {
-            const d = parseFloat(penDiamInput.value) || 0;
+            const d = GordixUnits.read(penDiamInput) || 0;
             const offset = (d === 0) ? 0 : (d / 2) - 12.6;
             const data = i18n[currentLang];
             
@@ -764,15 +764,15 @@
         };
 
         segmentSlider.oninput = () => {
-            segmentText.innerText = segmentSlider.value + "mm";
+            segmentText.innerText = GordixUnits.read(segmentSlider) + "mm";
             if (originalImage) {
                 triggerLiveProcess();
             }
         };
 
         penDiamInput.oninput = () => {
-            if(penDiamInput.value > 13) penDiamInput.value = 13;
-            if(penDiamInput.value < 0) penDiamInput.value = 0;
+            if(GordixUnits.read(penDiamInput) > 13) GordixUnits.write(penDiamInput, 13);
+            if(GordixUnits.read(penDiamInput) < 0) GordixUnits.write(penDiamInput, 0);
             updateToolTypeUI();
             if (originalImage) {
                 triggerLiveProcess();
@@ -1044,7 +1044,7 @@
                     }
                     const extent = x1 - x0 || y1 - y0;
                     if (!(extent > 0)) throw Error('Invalid dimensions');
-                    widthInput.value = +(rawSvgPaths.sizeMM || extent).toFixed(5) || extent;
+                    GordixUnits.write(widthInput, +(rawSvgPaths.sizeMM || extent).toFixed(5) || extent);
                     originalImage = {width:1000,height:Math.max(1,1000*(y1-y0)/extent)};
                     document.getElementById('empty-state').classList.add('hidden');
                     await processImage();
@@ -1962,7 +1962,7 @@
         }
 
         window.addEventListener('gordix-units', () => {
-            if (originalImage) renderGrid(previewCanvas.width, previewCanvas.height, previewCanvas.width / (+widthInput.value || 100));
+            if (originalImage) renderGrid(previewCanvas.width, previewCanvas.height, previewCanvas.width / (GordixUnits.read(widthInput) || 100));
         });
 
         function renderGrid(w, h, mmToPx) {
@@ -2018,7 +2018,7 @@
             document.getElementById('loading-spinner').classList.remove('hidden');
             await new Promise(r => setTimeout(r, 50));
             
-            let targetW_mm = parseFloat(widthInput.value);
+            let targetW_mm = GordixUnits.read(widthInput);
             if (isNaN(targetW_mm) || targetW_mm <= 0) {
                 targetW_mm = 100.0; 
             }
@@ -2043,7 +2043,7 @@
                 svgOverlay.setAttribute('viewBox', `0 0 1000 ${previewCanvas.height}`);
 
                 const mmToPx = 1000 / targetW_mm;
-                const segPx = parseFloat(segmentSlider.value) * mmToPx;
+                const segPx = GordixUnits.read(segmentSlider) * mmToPx;
 
                 pCtx.strokeStyle = isDarkTheme ? "rgba(255, 255, 255, 0.3)" : "rgba(15, 23, 42, 0.15)";
                 pCtx.lineWidth = 1;
@@ -2073,7 +2073,7 @@
                 const mmToPx = w / targetW_mm;
                 const noiseMin = parseInt(noiseSlider.value);
                 const smoothIters = parseInt(smoothSlider.value);
-                const segPxBitmap = parseFloat(segmentSlider.value) * mmToPx;
+                const segPxBitmap = GordixUnits.read(segmentSlider) * mmToPx;
                 
                 finalContours = [];
                 if (singleLineMode.checked) {
@@ -2115,10 +2115,10 @@
 
         // 重新計算被選中圖形的填滿線條
         function recomputeFillLines() {
-            let targetW_mm = parseFloat(widthInput.value);
+            let targetW_mm = GordixUnits.read(widthInput);
             if (isNaN(targetW_mm) || targetW_mm <= 0) targetW_mm = 100.0;
 
-            let fillSpacing_mm = parseFloat(fillSpacingInput.value);
+            let fillSpacing_mm = GordixUnits.read(fillSpacingInput);
             if (isNaN(fillSpacing_mm) || fillSpacing_mm <= 0.05) fillSpacing_mm = 1.0;
 
             const currentScale = isSvgSource ? (1000 / targetW_mm) : (previewCanvas.width / targetW_mm);
@@ -2129,7 +2129,7 @@
             const rawHatchLines = fillEnable.checked && !singleLineMode.checked ? generateFillLines(activeContours, parseFloat(fillAngleSelect.value), fillSpacing_mm * currentScale) : [];
             
             finalFillLines = [];
-            const segPx = parseFloat(segmentSlider.value) * currentScale;
+            const segPx = GordixUnits.read(segmentSlider) * currentScale;
             const isGrayscale = grayscaleFillCheckbox.checked;
             const useGray = isGrayscale && originalPixelData;
             const minS = parseFloat(minSPowerInput.value) || 0;
@@ -2240,7 +2240,7 @@
         }
 
         function updateStats(w, h) {
-            let targetW = parseFloat(widthInput.value);
+            let targetW = GordixUnits.read(widthInput);
             if (isNaN(targetW) || targetW <= 0) targetW = 100;
             const scale = targetW / w;
             let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
@@ -2255,7 +2255,7 @@
             const d = i18n[currentLang];
             if (minX !== Infinity) {
                 document.getElementById('coord-range').innerText = 
-                    `${d.statsPrefix}: ${Math.abs(maxX-minX).toFixed(1)} x ${Math.abs(maxY-minY).toFixed(1)} mm\n` +
+                    `${d.statsPrefix}: ${+Math.abs(maxX-minX).toFixed(4)} x ${+Math.abs(maxY-minY).toFixed(4)} mm\n` +
                     `${d.statsContours}: ${finalContours.length}\n` +
                     `${d.statsLines}: ${finalFillLines.length}`;
             } else {
@@ -2264,12 +2264,12 @@
         }
 
         function generateGcode() {
-            let targetW = parseFloat(widthInput.value);
+            let targetW = GordixUnits.read(widthInput);
             if (isNaN(targetW) || targetW <= 0) targetW = 100;
             const mmW = targetW, scale = mmW / previewCanvas.width;
-            const feed = feedInput.value;
+            const feed = GordixUnits.read(feedInput);
             
-            const dPen = parseFloat(penDiamInput.value) || 0;
+            const dPen = GordixUnits.read(penDiamInput) || 0;
             const yOffset = (dPen === 0) ? 0 : (dPen / 2) - 12.6;
 
             let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
@@ -2365,7 +2365,7 @@
         }
 
         function generateSVG() {
-            let targetW = parseFloat(widthInput.value);
+            let targetW = GordixUnits.read(widthInput);
             if (isNaN(targetW) || targetW <= 0) targetW = 100;
             const mmW = targetW, scale = mmW / previewCanvas.width;
             const mmH = previewCanvas.height * scale;

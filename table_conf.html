@@ -536,11 +536,11 @@
         function switchTable(id) {
             currentTableId = id;
             const data = allTables[id];
-            document.getElementById('valN').value = data.N;
-            document.getElementById('valS').value = data.S;
-            document.getElementById('valW').value = data.W;
-            document.getElementById('valE').value = data.E;
-            document.getElementById('valD').value = data.D;
+            GordixUnits.write('valN', data.N);
+            GordixUnits.write('valS', data.S);
+            GordixUnits.write('valW', data.W);
+            GordixUnits.write('valE', data.E);
+            GordixUnits.write('valD', data.D);
             document.getElementById('valX').value = data.X;
             document.getElementById('valY').value = data.Y;
             renderTableList();
@@ -554,25 +554,25 @@
             const eInput = document.getElementById('valE');
             const dInput = document.getElementById('valD');
 
-            let nVal = parseFloat(nInput.value) || 0;
-            let sVal = parseFloat(sInput.value) || 0;
-            let wVal = parseFloat(wInput.value) || 0;
-            let eVal = parseFloat(eInput.value) || 0;
-            let dVal = parseFloat(dInput.value) || 0;
+            let nVal = GordixUnits.read(nInput) || 0;
+            let sVal = GordixUnits.read(sInput) || 0;
+            let wVal = GordixUnits.read(wInput) || 0;
+            let eVal = GordixUnits.read(eInput) || 0;
+            let dVal = GordixUnits.read(dInput) || 0;
 
             // 即時上限值檢查
-            if (nVal > 2600) { nVal = 2600; nInput.value = 2600; }
-            if (sVal > 2600) { sVal = 2600; sInput.value = 2600; }
-            if (wVal > 2600) { wVal = 2600; wInput.value = 2600; }
-            if (eVal > 2600) { eVal = 2600; eInput.value = 2600; }
-            if (dVal > 2990) { dVal = 2990; dInput.value = 2990; }
+            if (nVal > 2600) { nVal = 2600; GordixUnits.write(nInput, 2600); }
+            if (sVal > 2600) { sVal = 2600; GordixUnits.write(sInput, 2600); }
+            if (wVal > 2600) { wVal = 2600; GordixUnits.write(wInput, 2600); }
+            if (eVal > 2600) { eVal = 2600; GordixUnits.write(eInput, 2600); }
+            if (dVal > 2990) { dVal = 2990; GordixUnits.write(dInput, 2990); }
 
             // 失焦或強制補正下限值 (最小 600)
             if (forceMin) {
-                if (nVal < 600 && nInput.value !== "") { nVal = 600; nInput.value = 600; }
-                if (sVal < 600 && sInput.value !== "") { sVal = 600; sInput.value = 600; }
-                if (wVal < 600 && wInput.value !== "") { wVal = 600; wInput.value = 600; }
-                if (eVal < 600 && eInput.value !== "") { eVal = 600; eInput.value = 600; }
+                if (nVal < 600 && nInput.value !== "") { nVal = 600; GordixUnits.write(nInput, 600); }
+                if (sVal < 600 && sInput.value !== "") { sVal = 600; GordixUnits.write(sInput, 600); }
+                if (wVal < 600 && wInput.value !== "") { wVal = 600; GordixUnits.write(wInput, 600); }
+                if (eVal < 600 && eInput.value !== "") { eVal = 600; GordixUnits.write(eInput, 600); }
             }
 
             allTables[currentTableId] = {
@@ -756,7 +756,8 @@
 
             ctx.restore();
 
-            document.getElementById('wa-info').innerText = `(±${xDisp}, ±${yDisp})` + (GordixUnits.enabled ? ` / (±${GordixUnits.inch(xDisp)}, ±${GordixUnits.inch(yDisp)}) in` : "");
+            document.getElementById('wa-info').innerText = GordixUnits.enabled
+                ? `(±${GordixUnits.inch(xDisp)}, ±${GordixUnits.inch(yDisp)})` : `(±${xDisp}, ±${yDisp})`;
 
             // 繪製線條
             ctx.save();
