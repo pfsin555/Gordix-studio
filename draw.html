@@ -134,6 +134,7 @@
     <link class="apple-touch-icon" href="icon-192.png">
     <script src="lang-tabs.js"></script>
     <script src="dxf-curves.js"></script>
+    <script src="svg-layout.js"></script>
 </head>
 <body class="bg-slate-50 dark:bg-slate-950 min-h-screen p-4 md:p-8 text-slate-800 dark:text-slate-200 font-sans transition-colors duration-300">
     <div class="max-w-7xl mx-auto bg-white dark:bg-slate-900 rounded-2xl shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-800 transition-colors duration-300">
@@ -1304,51 +1305,12 @@
         }
 
         async function extractPointsFromSvg(svgText) {
-            const parser = new DOMParser();
-            const doc = parser.parseFromString(svgText, "image/svg+xml");
-            const svg = doc.querySelector("svg");
-            if (!svg) return [];
-
-            // 展開 <use> 標籤以支援引用圖形與其 transform 屬性
-            const useElements = Array.from(svg.querySelectorAll("use"));
-            useElements.forEach(useEl => {
-                const href = useEl.getAttribute("href") || useEl.getAttribute("xlink:href");
-                if (!href) return;
-                const targetId = href.replace(/^#/, '');
-                const targetEl = doc.getElementById(targetId);
-                if (!targetEl) return;
-                
-                const clone = targetEl.cloneNode(true);
-                clone.removeAttribute("id");
-                
-                const g = doc.createElementNS("http://www.w3.org/2000/svg", "g");
-                const x = useEl.getAttribute("x");
-                const y = useEl.getAttribute("y");
-                const transform = useEl.getAttribute("transform");
-                
-                let transformAttr = "";
-                if (x || y) transformAttr += `translate(${x || 0}, ${y || 0}) `;
-                if (transform) transformAttr += transform;
-                if (transformAttr) g.setAttribute("transform", transformAttr);
-                
-                g.appendChild(clone);
-                if (useEl.parentNode) {
-                    useEl.parentNode.replaceChild(g, useEl);
-                }
-            });
-
-            const container = document.createElement("div");
-            container.style.cssText = "position:absolute;visibility:hidden;width:0;height:0;overflow:hidden;";
-            document.body.appendChild(container);
-            container.appendChild(svg);
-
-            const shapes = svg.querySelectorAll("path, polyline, polygon, line, rect, circle, ellipse");
+            const layout = mountSvgLayout(svgText);
+            if (!layout) return [];
+            const { svg, container, shapes } = layout;
             const pathsPoints = [];
 
             shapes.forEach(el => {
-                // 排除 <defs> 或 <symbol> 內的未引用模板圖案
-                if (el.closest('defs') || el.closest('symbol')) return;
-
                 let d = "";
                 const tag = el.tagName.toLowerCase();
                 if (tag === 'path') {
@@ -1373,10 +1335,7 @@
                 if (!d.trim()) return;
 
                 // 取得 CTM 轉換矩陣以套用所有群組 (<g>) 的 transform (平移、旋轉、縮放)
-                let ctm = null;
-                try {
-                    ctm = el.getCTM();
-                } catch(e) {}
+                const ctm = layout.matrix(el);
 
                 // 將包含多個子路徑 (Subpaths) 的 d 拆解為獨立的單一子路徑 d 陣列
                 const subpathStrings = splitSvgPathDToSubpaths(d, svg);

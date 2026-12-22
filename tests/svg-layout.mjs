@@ -5,17 +5,29 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
 
-const source = readFileSync(new URL('../CNC.html', import.meta.url), 'utf8');
-const functions = ['simplifyPath', 'getSqSegDist', 'flattenSVGPath', 'parseSVG', 'scaleVectorPaths']
-    .map(name => {
+function importer(page, names, call) {
+    const source = readFileSync(new URL('../' + page + '.html', import.meta.url), 'utf8');
+    if (!source.includes('<script src="svg-layout.js"></script>')) throw Error(page + ' missing layout script');
+    const functions = names.map(name => {
         const start = source.indexOf('function ' + name + '(');
         if (start < 0) throw Error(name);
         return source.slice(start, source.indexOf('\n        }', start) + 10);
     }).join('\n');
+    return `async (svg,width) => { ${functions}\n return ${call}; }`;
+}
 
-function checkLayout() {
+const layout = readFileSync(new URL('../svg-layout.js', import.meta.url), 'utf8');
+const functions = `${layout}\nconst importers = {
+    CNC: ${importer('CNC', ['simplifyPath', 'getSqSegDist', 'flattenSVGPath', 'parseSVG', 'scaleVectorPaths'], 'parseSVG(svg,width,0.01).map(p => p.points)')},
+    vc: ${importer('vc', ['simplifyPath', 'getSqSegDist', 'splitSVGPathD', 'parseSVG'], 'parseSVG(svg,0.01)')},
+    draw: ${importer('draw', ['splitSvgPathDToSubpaths', 'extractPointsFromSvg'], 'extractPointsFromSvg(svg)')}
+};`;
+
+async function checkLayout() {
     const panel = '<path id="panel" d="M0 0h10v5H0Z"/>';
     const cases = [
+        ['rows', '<defs>' + panel + '</defs><use href="#panel"/>' +
+            '<g transform="translate(0 20)"><svg><use href="#panel"/></svg></g>', 10, 25, 0, 5],
         ['groups', panel + '<g transform="translate(30 0)">' + panel + '</g>'],
         ['nested viewport', panel + '<svg x="30" width="10" height="5" viewBox="0 0 10 5">' + panel + '</svg>'],
         ['outer transform', panel + '<g transform="translate(30 0)"><svg>' + panel + '</svg></g>'],
@@ -29,15 +41,21 @@ function checkLayout() {
         ['rotation', panel + '<use href="#panel" x="10" transform="translate(40 -10) rotate(90)"/>', 40, 10, 35],
     ];
     const failures = [];
-    for (const [name, body, width = 40, height = 5, left = 30] of cases) {
-        const svg = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="100">' + body + '</svg>';
-        const paths = parseSVG(name === 'no xmlns' ? svg.replace(/ xmlns="[^"]+"/, '') : svg, width, 0.01);
-        const bounds = paths.map(({points}) => {
-            const xs = points.map(p => p.x), ys = points.map(p => p.y);
-            return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)].map(v => +v.toFixed(4));
-        });
-        if (JSON.stringify(bounds) !== JSON.stringify([[0,height-5,10,height],[left,0,width,height]]))
-            failures.push(name + ' ' + JSON.stringify(bounds));
+    for (const [page, parse] of Object.entries(importers)) {
+        for (const [name, body, width = 40, height = 5, left = 30, secondHeight = height] of cases) {
+            const svg = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="100">' + body + '</svg>';
+            const paths = await parse(name === 'no xmlns' ? svg.replace(/ xmlns="[^"]+"/, '') : svg, width);
+            const scale = page === 'vc' ? 96 / 25.4 : 1;
+            const origin = paths[0]?.[0] || {x:0,y:0};
+            const bounds = paths.map(path => {
+                const points = path.map(p => ({x:(p.x-origin.x)*scale,
+                    y:height+(p.y-origin.y)*scale*(page === 'draw' ? -1 : 1)}));
+                const xs = points.map(p => p.x), ys = points.map(p => p.y);
+                return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)].map(v => +v.toFixed(4));
+            });
+            if (JSON.stringify(bounds) !== JSON.stringify([[0,height-5,10,height],[left,0,width,secondHeight]]))
+                failures.push(page + " " + name + ' ' + JSON.stringify(bounds));
+        }
     }
     document.body.textContent = failures.join('\n') || 'PASS';
 }
@@ -51,5 +69,5 @@ const output = execFileSync(process.argv[2] || 'chromium', [
 ], {encoding:'utf8', timeout:30000});
 rmSync(dir, {recursive:true, force:true, maxRetries:3});
 const result = output.match(/<body>([\s\S]*?)<\/body>/)?.[1];
-console.log(result?.slice(0, 300));
+console.log(result?.slice(0, 1500));
 if (result !== 'PASS') process.exitCode = 1;

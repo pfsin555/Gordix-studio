@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gordix-studio-v2.8.1'; // 更新版本號以觸發 activate 清除舊快取
+const CACHE_NAME = 'gordix-studio-v2.8.2'; // 更新版本號以觸發 activate 清除舊快取
 
 const ASSETS = [
   './', // 必須快取根目錄
@@ -14,7 +14,8 @@ const ASSETS = [
   './icon-512.png',
   './tailwind.js',
   './lang-tabs.js',
-  './dxf-curves.js'
+  './dxf-curves.js',
+  './svg-layout.js'
 ];
 
 // 1. 安裝階段 (Install): 預先下載並快取所有 ASSETS
